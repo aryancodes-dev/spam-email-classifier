@@ -1,139 +1,96 @@
-// Translator App v20 ADVANCED — Project #04.
-// Online: free MyMemory API, no key. Offline backup: built-in phrase book for common
-// English <-> Hindi and English <-> Bengali phrases. History/favourites only on this phone.
-// Honest limit: MyMemory is free with a daily limit; very long or rare texts may fail,
-// in which case the app says so instead of inventing a translation.
+// Spam Email Classifier v20 ADVANCED — Project #05.
+// Keyword + rule scoring (not a trained ML model — honest limit in the footer).
+// Score: logit -> probability, so 0-100% is a confidence, not a guarantee.
+// Personal spam words + history live only on this phone.
+const SPAM_WORDS = {
+  free:3, win:3, winner:4, won:3, prize:4, lottery:5, cash:3, money:2, million:4, billion:4,
+  urgent:3, urgently:3, immediately:2, claim:3, click:2, offer:2, discount:2, deal:2,
+  viagra:5, loan:3, credit:2, debt:3, bank:2, password:4, verify:3, suspended:4, suspend:4,
+  account:1, congratulations:4, congratulation:4, selected:2, lucky:3, guaranteed:3,
+  investment:3, crypto:2, bitcoin:3, profit:3, income:3, earn:2, rich:2, fortune:3,
+  limited:2, "act now":4, "click here":4, "free money":5, "no cost":3, "risk free":3,
+  subscription:2, unsubscribe:1, promotion:2, sale:1, cheap:2, pills:4, pharmacy:3,
+  casino:4, betting:3, gambling:3, "make money":4, "work from home":2, "double your":4,
+};
+const HAM_WORDS = {
+  meeting:2, class:2, notes:2, homework:2, assignment:2, teacher:2, professor:2, lecture:2,
+  project:1, report:1, schedule:1, tomorrow:1, attached:1, please:1, thanks:1, thank:1,
+  regards:1, team:1, update:1, reminder:1, invoice:0, receipt:0, family:1, friend:1,
+};
 const $ = id => document.getElementById(id);
-// Offline phrase book: lowercased English -> {hi, bn}
-const PHRASES = {
-  "hello": {hi:"नमस्ते", bn:"নমস্কার"},
-  "hello, how are you?": {hi:"नमस्ते, आप कैसे हैं?", bn:"নমস্কার, আপনি কেমন আছেন?"},
-  "how are you?": {hi:"आप कैसे हैं?", bn:"আপনি কেমন আছেন?"},
-  "thank you": {hi:"धन्यवाद", bn:"ধন্যবাদ"},
-  "thank you very much": {hi:"बहुत-बहुत धन्यवाद", bn:"অনেক ধন্যবাদ"},
-  "good morning": {hi:"सुप्रभात", bn:"সুপ্রভাত"},
-  "good night": {hi:"शुभ रात्रि", bn:"শুভ রাত্রি"},
-  "goodbye": {hi:"अलविदा", bn:"বিদায়"},
-  "where are you going?": {hi:"आप कहाँ जा रहे हैं?", bn:"আপনি কোথায় যাচ্ছেন?"},
-  "what is your name?": {hi:"आपका नाम क्या है?", bn:"আপনার নাম কি?"},
-  "my name is aryan": {hi:"मेरा नाम आर्यन है", bn:"আমার নাম আরিয়ান"},
-  "i love you": {hi:"मैं तुमसे प्यार करता हूँ", bn:"আমি তোমাকে ভালোবাসি"},
-  "please": {hi:"कृपया", bn:"দয়া করে"},
-  "sorry": {hi:"माफ़ कीजिए", bn:"দুঃখিত"},
-  "yes": {hi:"हाँ", bn:"হ্যাঁ"},
-  "no": {hi:"नहीं", bn:"না"},
-  "welcome": {hi:"स्वागत है", bn:"স্বাগতম"},
-  "how much does this cost?": {hi:"इसकी कीमत कितनी है?", bn:"এটার দাম কত?"},
-  "i am a student": {hi:"मैं एक छात्र हूँ", bn:"আমি একজন ছাত্র"},
-  "i am learning": {hi:"मैं सीख रहा हूँ", bn:"আমি শিখছি"},
-};
-const LANG_VOICE = {en:"en-US", hi:"hi-IN", bn:"bn-IN", es:"es-ES", fr:"fr-FR", de:"de-DE", ja:"ja-JP", ta:"ta-IN", te:"te-IN"};
-// Word-by-word offline backup for English -> Hindi/Bengali, used only if MyMemory quota fails.
-// Grammar will not be perfect — the app says so — but common words will still translate.
-const WORD_DICT = {
-  hello:{hi:"नमस्ते",bn:"নমস্কার"}, world:{hi:"दुनिया",bn:"বিশ্ব"}, thank:{hi:"धन्यवाद",bn:"ধন্যবাদ"},
-  you:{hi:"आप",bn:"আপনি"}, very:{hi:"बहुत",bn:"খুব"}, much:{hi:"बहुत",bn:"অনেক"},
-  good:{hi:"अच्छा",bn:"ভালো"}, morning:{hi:"सुबह",bn:"সকাল"}, night:{hi:"रात",bn:"রাত"},
-  please:{hi:"कृपया",bn:"দয়া করে"}, sorry:{hi:"माफ़ कीजिए",bn:"দুঃখিত"}, yes:{hi:"हाँ",bn:"হ্যাঁ"},
-  no:{hi:"नहीं",bn:"না"}, my:{hi:"मेरा",bn:"আমার"}, name:{hi:"नाम",bn:"নাম"}, is:{hi:"है",bn:"হয়"},
-  are:{hi:"हैं",bn:"আছেন"}, i:{hi:"मैं",bn:"আমি"}, am:{hi:"हूँ",bn:"আছি"}, a:{hi:"एक",bn:"একটি"},
-  student:{hi:"छात्र",bn:"ছাত্র"}, teacher:{hi:"शिक्षक",bn:"শিক্ষক"}, school:{hi:"स्कूल",bn:"স্কুল"},
-  book:{hi:"किताब",bn:"বই"}, water:{hi:"पानी",bn:"জল"}, food:{hi:"खाना",bn:"খাবার"},
-  friend:{hi:"दोस्त",bn:"বন্ধু"}, family:{hi:"परिवार",bn:"পরিবার"}, home:{hi:"घर",bn:"বাড়ি"},
-  today:{hi:"आज",bn:"আজ"}, tomorrow:{hi:"कल",bn:"আগামীকাল"}, how:{hi:"कैसे",bn:"কেমন"},
-  what:{hi:"क्या",bn:"কি"}, where:{hi:"कहाँ",bn:"কোথায়"}, when:{hi:"कब",bn:"কখন"},
-  love:{hi:"प्यार",bn:"ভালোবাসা"}, happy:{hi:"खुश",bn:"খুশি"}, beautiful:{hi:"सुंदर",bn:"সুন্দর"},
-};
-function wordByWord(text, to){
-  return text.replace(/[A-Za-z']+/g, (w)=>{
-    const d = WORD_DICT[w.toLowerCase()];
-    return d && d[to] ? d[to] : w;
-  });
-}
-let history = load("tr-history", []);
-let favourites = load("tr-fav", []);
-let theme = load("tr-theme", "dark");
+let customWords = load("spam-custom", []);
+let history = load("spam-history", []);
+let stats = load("spam-stats", {checked:0, spam:0, ham:0});
+let lastResult = null, lastText = "";
 function load(k, f){ try { const v = JSON.parse(localStorage.getItem(k)); return v==null?f:v; } catch(e){ return f; } }
 function save(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
-function offlineTranslate(text, from, to){
-  const key = text.trim().toLowerCase();
-  if (from==="en" && (to==="hi" || to==="bn") && PHRASES[key] && PHRASES[key][to]) return PHRASES[key][to];
-  // Reverse: Hindi/Bengali -> English for the same phrases (exact match only)
-  if (to==="en" && (from==="hi" || from==="bn")) {
-    for (const [en, vals] of Object.entries(PHRASES)) if (vals[from]===text.trim()) return en;
+function classify(text){
+  const lower = " " + text.toLowerCase() + " ";
+  let logit = -2.0; const reasons = [];
+  const add = (label, w)=>{ logit += w; reasons.push({label, w}); };
+  for (const [word, w] of Object.entries(SPAM_WORDS)) {
+    const re = new RegExp("\\b" + word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
+    if (re.test(text)) add(word, w);
   }
-  return null;
-}
-async function onlineTranslate(text, from, to){
-  const ctrl = new AbortController(); const timer = setTimeout(()=>ctrl.abort(), 12000);
-  try {
-    const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + from + "|" + to;
-    const r = await fetch(url, {signal: ctrl.signal});
-    clearTimeout(timer);
-    if (!r.ok) return null;
-    const d = await r.json();
-    const out = d.responseData && d.responseData.translatedText;
-    if (!out || /MYMEMORY WARNING|QUERY LENGTH LIMIT|NO QUERY SPECIFIED/i.test(out)) return null;
-    return out;
-  } catch(e){ clearTimeout(timer); return null; }
-}
-function renderLists(){
-  $("favList").textContent = favourites.length ? favourites.join("  •  ") : "No favourites yet.";
-  $("historyList").textContent = history.length ? history.slice(-10).reverse().join("  •  ") : "No translations yet.";
-}
-function speak(text, lang){
-  if (!("speechSynthesis" in window)) { alert("Speech is not supported in this browser. Try Chrome on Android."); return; }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = LANG_VOICE[lang] || "en-US";
-  speechSynthesis.speak(u);
-}
-async function doTranslate(){
-  const text = $("inputText").value.trim();
-  if (!text) { $("output").textContent = "Type something first."; return; }
-  const from = $("fromLang").value, to = $("toLang").value;
-  if (from===to) { $("output").textContent = text; $("sourceNote").textContent = "Same language — no translation needed."; return; }
-  $("output").textContent = "Translating…";
-  const offline = offlineTranslate(text, from, to);
-  let out = null, source = "";
-  if (offline) { out = offline; source = "Offline phrase book (exact common phrase) — works without internet."; }
-  else {
-    out = await onlineTranslate(text, from, to);
-    source = out ? "Online — free MyMemory API, no key." : "";
-    if (!out && from==="en" && (to==="hi" || to==="bn")) {
-      const wb = wordByWord(text, to);
-      if (wb !== text) { out = wb; source = "Offline word-by-word backup (MyMemory quota/internet failed) — grammar may not be perfect, but common words are translated."; }
-    }
+  for (const [word, w] of Object.entries(HAM_WORDS)) {
+    if (new RegExp("\\b" + word + "\\b", "i").test(text)) add("ham: " + word, -w);
   }
-  if (!out) {
-    $("output").textContent = "Could not translate this right now — MyMemory free quota may be finished for today, or internet failed. Try a common phrase like 'Good morning' (works offline), or a shorter text.";
-    $("sourceNote").textContent = "";
-    return;
+  for (const w of customWords) {
+    if (new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text)) add("your word: " + w, 4);
   }
-  $("output").textContent = out;
-  $("sourceNote").textContent = source;
-  const entry = `${text} → ${out}`;
-  history.push(entry); save("tr-history", history); renderLists();
+  // Rules
+  if (/https?:\/\/\S+/.test(text)) add("contains a link", 1.5);
+  if (/(bit\.ly|tinyurl|t\.co)\//i.test(text)) add("shortened link", 2);
+  if (/[$₹]\s?\d+/.test(text)) add("money amount ($/₹ + number)", 1.5);
+  if (/!{2,}/.test(text)) add("many exclamation marks", 1);
+  const caps = (text.match(/[A-Z]{4,}/g) || []).length;
+  if (caps >= 2) add("many ALL-CAPS words", 1);
+  if (/\b\d{10,}\b/.test(text)) add("long number (possible OTP/card style)", 1);
+  const prob = 1 / (1 + Math.exp(-logit));
+  reasons.sort((a,b)=>Math.abs(b.w)-Math.abs(a.w));
+  return {prob, isSpam: prob >= 0.5, reasons: reasons.slice(0, 6), logit};
 }
-$("translateBtn").addEventListener("click", doTranslate);
-$("inputText").addEventListener("input", ()=>{ $("charCount").textContent = $("inputText").value.length + " characters"; });
-$("swapBtn").addEventListener("click", ()=>{
-  const f = $("fromLang").value; $("fromLang").value = $("toLang").value; $("toLang").value = f;
-  const t = $("inputText").value, o = $("output").textContent;
-  if (o && !o.startsWith("Translation") && !o.startsWith("Translating") && !o.startsWith("Could")) { $("inputText").value = o; $("output").textContent = t; }
+function render(){
+  $("statsLine").textContent = `Checked: ${stats.checked} • Spam: ${stats.spam} • Not spam: ${stats.ham}`;
+  $("customList").textContent = customWords.length ? customWords.join(", ") : "No personal spam words yet.";
+  $("historyList").textContent = history.length ? history.slice(-10).reverse().join("  •  ") : "No checks yet.";
+}
+function doClassify(){
+  const text = $("emailInput").value.trim();
+  if (!text) { $("result").textContent = "Paste an email first."; return; }
+  lastText = text;
+  const r = classify(text); lastResult = r;
+  const pct = Math.round(r.prob * 100);
+  $("result").textContent = r.isSpam ? `🚩 SPAM — ${pct}% spam confidence` : `✅ NOT SPAM — ${pct}% spam confidence (${100-pct}% clean)`;
+  $("result").className = "result " + (r.isSpam ? "spam" : "ham");
+  $("scoreBar").style.width = pct + "%";
+  $("scoreBar").className = "bar " + (r.isSpam ? "spam" : "ham");
+  $("scoreText").textContent = r.isSpam ? "Do not click links or share passwords from this email." : "Looks clean by keywords — still be careful with unknown links.";
+  $("reasons").innerHTML = "";
+  if (r.reasons.length) {
+    const h = document.createElement("p"); h.textContent = "Top reasons:"; $("reasons").appendChild(h);
+    r.reasons.forEach(x=>{
+      const p = document.createElement("p"); p.textContent = `${x.label} (${x.w>0?"+":""}${x.w})`; $("reasons").appendChild(p);
+    });
+  }
+  stats.checked++; if (r.isSpam) stats.spam++; else stats.ham++;
+  save("spam-stats", stats);
+  history.push((r.isSpam ? "SPAM" : "NOT SPAM") + " " + pct + "% — " + text.slice(0, 60));
+  save("spam-history", history); render();
+}
+$("classifyBtn").addEventListener("click", doClassify);
+$("clearBtn").addEventListener("click", ()=>{ $("emailInput").value=""; $("result").textContent="Result will appear here."; $("result").className="result"; $("scoreBar").style.width="0%"; $("scoreText").textContent=""; $("reasons").innerHTML=""; });
+$("copyBtn").addEventListener("click", async ()=>{ const t=$("result").textContent + "\n" + $("scoreText").textContent; try { await navigator.clipboard.writeText(t); } catch(e){} });
+$("markSpamBtn").addEventListener("click", ()=>{ if (lastText) { alert("Noted — this email is spam. Add its main spam word to 'My spam words' below to catch similar emails next time."); } });
+$("markHamBtn").addEventListener("click", ()=>{ if (lastText) { alert("Noted — this email is not spam. If it was flagged wrongly, check the reasons above — usually a spam word was used in a normal context."); } });
+$("addCustomBtn").addEventListener("click", ()=>{
+  const w = $("customInput").value.trim().toLowerCase();
+  if (!w) return;
+  if (!customWords.includes(w)) { customWords.push(w); save("spam-custom", customWords); }
+  $("customInput").value=""; render();
 });
-$("clearBtn").addEventListener("click", ()=>{ $("inputText").value=""; $("output").textContent="Translation will appear here."; $("sourceNote").textContent=""; $("charCount").textContent="0 characters"; });
-$("copyBtn").addEventListener("click", async ()=>{ const t=$("output").textContent; if (t && !t.startsWith("Translation")) { try { await navigator.clipboard.writeText(t); } catch(e){} } });
-$("shareBtn").addEventListener("click", async ()=>{ const t=$("output").textContent; if (t && !t.startsWith("Translation")) { try { if (navigator.share) await navigator.share({text:t}); else await navigator.clipboard.writeText(t); } catch(e){} } });
-$("speakInputBtn").addEventListener("click", ()=>speak($("inputText").value, $("fromLang").value));
-$("speakOutputBtn").addEventListener("click", ()=>speak($("output").textContent, $("toLang").value));
-$("favBtn").addEventListener("click", ()=>{
-  const t = $("output").textContent;
-  if (!t || t.startsWith("Translation") || t.startsWith("Could")) return;
-  const entry = `${$("inputText").value} → ${t}`;
-  if (!favourites.includes(entry)) { favourites.push(entry); save("tr-fav", favourites); renderLists(); }
-});
-document.querySelectorAll("[data-example]").forEach(b=>b.addEventListener("click", ()=>{ $("inputText").value=b.dataset.example; $("charCount").textContent = b.dataset.example.length + " characters"; doTranslate(); }));
+document.querySelectorAll("[data-example]").forEach(b=>b.addEventListener("click", ()=>{ $("emailInput").value=b.dataset.example; doClassify(); }));
+let theme = load("spam-theme", "dark");
 function applyTheme(){ document.body.classList.toggle("light", theme==="light"); $("themeBtn").textContent = theme==="light" ? "☀️" : "🌙"; }
-$("themeBtn").addEventListener("click", ()=>{ theme = theme==="light" ? "dark" : "light"; save("tr-theme", theme); applyTheme(); });
-applyTheme(); renderLists();
+$("themeBtn").addEventListener("click", ()=>{ theme = theme==="light" ? "dark" : "light"; save("spam-theme", theme); applyTheme(); });
+applyTheme(); render();

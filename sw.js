@@ -1,5 +1,5 @@
-// Translator App v20 — cache with skipWaiting + old-cache delete.
-const CACHE = "translator-v20";
+// Spam Email Classifier v20 — cache with skipWaiting + old-cache delete.
+const CACHE = "spam-v20";
 const FILES = ["./", "./index.html", "./style.css", "./app.js", "./favicon.svg", "./manifest.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))); });
